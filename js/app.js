@@ -499,6 +499,79 @@ const App = {
     document.getElementById('btn-reindex-nota')?.addEventListener('click', (e) => handleReindexClick(e.currentTarget));
     document.getElementById('btn-reindex-nota-header')?.addEventListener('click', (e) => handleReindexClick(e.currentTarget));
 
+    // Align Voucher Release Dates Modal Listeners
+    const alignModal = document.getElementById('align-dates-modal');
+    const closeAlignModal = () => { if (alignModal) alignModal.style.display = 'none'; };
+    document.getElementById('btn-close-align-modal')?.addEventListener('click', closeAlignModal);
+    document.getElementById('btn-cancel-align-modal')?.addEventListener('click', closeAlignModal);
+
+    document.getElementById('btn-align-release-dates')?.addEventListener('click', () => {
+      const preview = DB.previewAlignVoucherReleaseDates();
+      if (!preview.changes || preview.changes.length === 0) {
+        alert('✅ Seluruh Tgl Keluar Voucher sudah berurutan sesuai Seri Awal & Akhir pada setiap pecahan/blok seri!');
+        return;
+      }
+      const summaryEl = document.getElementById('align-dates-summary');
+      if (summaryEl) {
+        summaryEl.innerHTML = `Ditemukan <b>${preview.changes.length} transaksi</b> (dari ${preview.totalScanned} transaksi aktif) yang <b>Tgl Keluar Voucher</b>-nya perlu disesuaikan agar berurutan dengan seri. <b>Tgl Uang Masuk tetap dipertahankan 100%.</b>`;
+      }
+      const tbody = document.getElementById('align-dates-preview-tbody');
+      if (tbody) {
+        const fmt = (ymd) => {
+          if (!ymd || ymd.length < 10) return ymd || '-';
+          const [y, m, d] = ymd.slice(0, 10).split('-');
+          return `${d}/${m}/${y}`;
+        };
+        tbody.innerHTML = preview.changes.map(c => `
+          <tr>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9; text-align: center; font-weight: 600;">#${c.notaNumber}</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9;">${c.customerName}</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9; font-size: 0.8rem; color: #475569;">${c.serialSummary}</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9; text-align: center; color: #dc2626; text-decoration: line-through;">${fmt(c.oldReleaseDate)}</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9; text-align: center; color: #0284c7; font-weight: 700;">${fmt(c.newReleaseDate)}</td>
+            <td style="padding: 0.5rem; border-bottom: 1px solid #f1f5f9; text-align: center; color: #15803d; font-weight: 600;">${fmt(c.paymentDate)}</td>
+          </tr>
+        `).join('');
+      }
+      if (alignModal) alignModal.style.display = 'flex';
+    });
+
+    document.getElementById('btn-apply-align-dates')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const reindexNota = document.getElementById('chk-align-reindex-nota')?.checked ?? true;
+      const startNotaNo = parseInt(document.getElementById('input-align-start-nota')?.value, 10) || 36;
+      const origText = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Menerapkan & Sync...';
+      try {
+        const res = await DB.applyAlignedVoucherReleaseDates({
+          reindexNota,
+          startNotaNo,
+          onSupabaseProgress: (curr, total) => { btn.innerHTML = `⏳ Sync Supabase (${curr}/${total})...`; },
+          onGSheetProgress: (curr, total) => { btn.innerHTML = `⏳ Sync Google Sheets (${curr}/${total})...`; }
+        });
+        if (res.success) {
+          closeAlignModal();
+          let msg = `✅ Berhasil Menyelaraskan Tgl Keluar Voucher!\n\n• ${res.updatedCount} transaksi telah disesuaikan agar Tgl Keluar berurutan dengan seri.\n• Tgl Uang Masuk tetap dipertahankan 100%.`;
+          if (res.reindexed) {
+            msg += `\n• No. Nota dirapikan ulang hingga #${res.maxNota}.`;
+          }
+          alert(msg);
+          location.reload();
+        } else {
+          alert(`❌ Gagal menerapkan penyelarasan: ${res.message || 'Unknown error'}`);
+        }
+      } catch (err) {
+        alert(`❌ Terjadi kesalahan: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+      }
+    });
+
+    // Soft validation: warn when Tgl Keluar Voucher is earlier than a lower-serial transaction in the same batch
+    document.getElementById('input-voucher-date')?.addEventListener('change', () => this.checkReleaseDateSerialOrder());
+
 
     // Supabase Settings Save & Test Connection
     document.getElementById('btn-save-supabase')?.addEventListener('click', async () => {
@@ -1419,6 +1492,8 @@ const App = {
       }
     }
 
+    this.checkReleaseDateSerialOrder();
+
     this.rows.forEach(r => {
       const qty = parseInt(r.quantity, 10) || 0;
       const price = this.getVoucherPrice(r.voucherCode, r.customPrice);
@@ -1483,6 +1558,57 @@ const App = {
     if (elTerbilang) elTerbilang.innerText = grandTotalTerbilang;
 
     this.updateLivePreview();
+  },
+
+  checkReleaseDateSerialOrder() {
+    const warnBox = document.getElementById('release-date-order-warning');
+    if (!warnBox) return;
+    const vDateStr = document.getElementById('input-voucher-date')?.value || '';
+    if (!vDateStr || !this.rows || this.rows.length === 0) {
+      warnBox.style.display = 'none';
+      return;
+    }
+
+    const activeTxs = DB.getTransactions().filter(t => t.status !== 'VOID' && t.status !== 'DIBATALKAN' && t.id !== this.editingTxId);
+    const warnings = [];
+
+    this.rows.forEach(r => {
+      const code = String(r.voucherCode || '').toUpperCase();
+      const startNum = parseInt(String(r.startSerial || '').replace(/\D/g, ''), 10);
+      if (!code || code === 'MANUAL' || isNaN(startNum) || startNum <= 0) return;
+      const endNum = parseInt(String(r.endSerial || '').replace(/\D/g, ''), 10) || startNum;
+      const batch = DB.getBatchGroupForSerial(code, startNum, endNum);
+
+      let latestPriorDate = '';
+      let latestPriorNota = '';
+      activeTxs.forEach(tx => {
+        const txVDate = DB._toYMD(DB.normalizeTxDates(tx).voucherReleaseDate);
+        if (!txVDate || !tx.items) return;
+        tx.items.forEach(it => {
+          const itCode = String(it.voucherCode || '').toUpperCase();
+          const itStart = parseInt(String(it.startSerial || '').replace(/\D/g, ''), 10);
+          const itEnd = parseInt(String(it.endSerial || '').replace(/\D/g, ''), 10) || itStart;
+          if (itCode === code && !isNaN(itStart) && DB.getBatchGroupForSerial(itCode, itStart, itEnd) === batch) {
+            if (itStart < startNum && txVDate > vDateStr && (!latestPriorDate || txVDate > latestPriorDate)) {
+              latestPriorDate = txVDate;
+              latestPriorNota = tx.notaNumber;
+            }
+          }
+        });
+      });
+
+      if (latestPriorDate) {
+        const [y, m, d] = latestPriorDate.split('-');
+        warnings.push(`⚠️ <b>Perhatian Urutan Tanggal &amp; Seri (${code})</b>: Tgl Keluar Voucher yang dipilih lebih awal dari Nota #${latestPriorNota} (${d}/${m}/${y}) yang memiliki seri lebih kecil.`);
+      }
+    });
+
+    if (warnings.length > 0) {
+      warnBox.innerHTML = warnings.join('<br>');
+      warnBox.style.display = 'block';
+    } else {
+      warnBox.style.display = 'none';
+    }
   },
 
   setPreviewDocType(docType) {

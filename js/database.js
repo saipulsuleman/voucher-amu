@@ -643,6 +643,200 @@ const DB = {
     }
   },
 
+  getBatchGroupForSerial(voucherCode, startSerial, endSerial) {
+    const code = String(voucherCode || '').toUpperCase();
+    const startNum = parseInt(String(startSerial || '').replace(/\D/g, ''), 10) || 0;
+    const endNum = parseInt(String(endSerial || '').replace(/\D/g, ''), 10) || 0;
+    const maxSerial = Math.max(startNum, endNum);
+
+    if (code === 'V25' || code.includes('25')) {
+      return (maxSerial >= 99000 && maxSerial <= 100000) ? 0 : 1;
+    }
+    if (code === 'V50' || code.includes('50')) {
+      if (maxSerial >= 147000 && maxSerial <= 150000) return 0;
+      if (maxSerial >= 140000 && maxSerial < 147000) return 1;
+      return 2;
+    }
+    return 0;
+  },
+
+  _toYMD(val) {
+    if (!val) return '';
+    const s = String(val).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (slash) return `${slash[3]}-${slash[2].padStart(2, '0')}-${slash[1].padStart(2, '0')}`;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    return '';
+  },
+
+  previewAlignVoucherReleaseDates() {
+    this.init();
+    const txs = this.getTransactions() || [];
+    const activeTxs = txs.filter(t => t.status !== 'VOID' && t.status !== 'DIBATALKAN');
+    const groups = {};
+
+    activeTxs.forEach(tx => {
+      const norm = this.normalizeTxDates(tx);
+      const vYMD = this._toYMD(norm.voucherReleaseDate);
+      const pYMD = this._toYMD(norm.paymentDate) || vYMD;
+      if (!vYMD || !tx.items || !Array.isArray(tx.items)) return;
+
+      tx.items.forEach(item => {
+        const startNum = parseInt(String(item.startSerial || '').replace(/\D/g, ''), 10);
+        if (isNaN(startNum) || startNum <= 0) return;
+        const endNum = parseInt(String(item.endSerial || '').replace(/\D/g, ''), 10) || startNum;
+        const code = String(item.voucherCode || '').toUpperCase();
+        if (!code || code === 'MANUAL') return;
+        const batch = this.getBatchGroupForSerial(code, startNum, endNum);
+        const key = `${code}__${batch}`;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push({
+          txId: tx.id,
+          startNum,
+          endNum,
+          currentVDateYMD: vYMD,
+          paymentDateYMD: pYMD
+        });
+      });
+    });
+
+    const txAlignedDateMap = {};
+    Object.keys(groups).forEach(key => {
+      const list = groups[key];
+      list.sort((a, b) => {
+        if (a.startNum !== b.startNum) return a.startNum - b.startNum;
+        if (a.endNum !== b.endNum) return a.endNum - b.endNum;
+        return a.paymentDateYMD.localeCompare(b.paymentDateYMD);
+      });
+
+      const n = list.length;
+      if (n === 0) return;
+      const aligned = new Array(n);
+      const lastUpper = list[n - 1].currentVDateYMD <= list[n - 1].paymentDateYMD
+        ? list[n - 1].currentVDateYMD
+        : list[n - 1].paymentDateYMD;
+      aligned[n - 1] = lastUpper;
+
+      for (let i = n - 2; i >= 0; i--) {
+        const selfBound = list[i].currentVDateYMD <= list[i].paymentDateYMD
+          ? list[i].currentVDateYMD
+          : list[i].paymentDateYMD;
+        aligned[i] = selfBound <= aligned[i + 1] ? selfBound : aligned[i + 1];
+      }
+
+      list.forEach((entry, idx) => {
+        const prev = txAlignedDateMap[entry.txId];
+        if (!prev || aligned[idx] < prev) {
+          txAlignedDateMap[entry.txId] = aligned[idx];
+        }
+      });
+    });
+
+    const changes = [];
+    activeTxs.forEach(tx => {
+      const norm = this.normalizeTxDates(tx);
+      const oldVDate = this._toYMD(norm.voucherReleaseDate);
+      const pDate = this._toYMD(norm.paymentDate) || oldVDate;
+      const newVDate = txAlignedDateMap[tx.id];
+      if (newVDate && newVDate !== oldVDate) {
+        const serialSummary = (tx.items || [])
+          .map(it => `${it.voucherCode || ''} (${it.startSerial || '-'}-${it.endSerial || '-'})`)
+          .join(', ');
+        changes.push({
+          id: tx.id,
+          notaNumber: tx.notaNumber,
+          customerName: tx.customerName || '-',
+          serialSummary,
+          oldReleaseDate: oldVDate,
+          newReleaseDate: newVDate,
+          paymentDate: pDate
+        });
+      }
+    });
+
+    changes.sort((a, b) => (parseInt(a.notaNumber, 10) || 0) - (parseInt(b.notaNumber, 10) || 0));
+    return { totalScanned: activeTxs.length, changes };
+  },
+
+  async applyAlignedVoucherReleaseDates(options = {}) {
+    try {
+      this.init();
+      const preview = this.previewAlignVoucherReleaseDates();
+      if (!preview.changes || preview.changes.length === 0) {
+        return { success: true, updatedCount: 0, message: 'Semua Tgl Keluar Voucher sudah berurutan dengan seri.' };
+      }
+
+      const changeMap = {};
+      preview.changes.forEach(c => { changeMap[c.id] = c.newReleaseDate; });
+
+      const txs = this.getTransactions();
+      const nowISO = new Date().toISOString();
+      let updatedCount = 0;
+
+      txs.forEach(tx => {
+        if (changeMap[tx.id]) {
+          const newVDate = changeMap[tx.id];
+          const norm = this.normalizeTxDates(tx);
+          // Pertahankan paymentDate apa adanya
+          const preservedPaymentDate = norm.paymentDate || tx.paymentDate || tx.transactionDate;
+          tx.voucherReleaseDate = newVDate;
+          tx.voucher_release_date = newVDate;
+          tx.paymentDate = preservedPaymentDate;
+          tx.payment_date = preservedPaymentDate;
+          tx.transactionDate = newVDate;
+          tx.transaction_date = newVDate;
+          tx.updatedAt = nowISO;
+          updatedCount++;
+        }
+      });
+
+      this.getStorage().setItem(this.KEYS.TRANSACTIONS, JSON.stringify(txs));
+      this.clearSyncedSupabaseCache();
+      this.clearSyncedGSheetsCache();
+
+      if (options.reindexNota) {
+        const startNo = parseInt(options.startNotaNo, 10) || 36;
+        const reindexRes = await this.reindexNotaNumbers(startNo, {
+          onSupabaseProgress: options.onSupabaseProgress,
+          onGSheetProgress: options.onGSheetProgress
+        });
+        return {
+          success: reindexRes.success,
+          updatedCount,
+          reindexed: true,
+          maxNota: reindexRes.maxNota,
+          supabaseResult: reindexRes.supabaseResult,
+          gsheetResult: reindexRes.gsheetResult,
+          message: reindexRes.message
+        };
+      }
+
+      let sbResult = { total: txs.length, success: 0, skipped: 0 };
+      let gsheetResult = { total: txs.length, success: 0 };
+
+      const cfg = this.getSupabaseConfig();
+      if (cfg && cfg.url && cfg.key) {
+        try {
+          sbResult = await this.syncAllToSupabase(options.onSupabaseProgress, { force: true, resetCache: true });
+        } catch (e) { console.warn('Supabase align sync warning:', e); }
+      }
+
+      const gsheetUrl = this.getGoogleSheetsUrl();
+      if (gsheetUrl) {
+        try {
+          gsheetResult = await this.syncAllToGoogleSheets(options.onGSheetProgress, { force: true, resetCache: true });
+        } catch (e) { console.warn('Google Sheets align sync warning:', e); }
+      }
+
+      this.notifyDataChanged('align_release_dates');
+      return { success: true, updatedCount, reindexed: false, supabaseResult: sbResult, gsheetResult };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  },
+
   exportBackupJSON() {
     const data = {
       version: '1.0',

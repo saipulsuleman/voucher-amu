@@ -183,9 +183,11 @@ const ExcelExport = {
       if (code === 'V25' || code.includes('25')) {
         return (maxSerial >= 99000 && maxSerial <= 100000) ? 0 : 1;
       }
-      // V50: Batch 0 (seri lama mendekati 150000: >= 140000 & <= 150000), Batch 1 (seri baru < 140000)
+      // V50: Batch 0 (seri lama Juli-Agustus 147000-150000), Batch 1 (seri November 140000-146999), Batch 2 (seri baru lainnya)
       if (code === 'V50' || code.includes('50')) {
-        return (maxSerial >= 140000 && maxSerial <= 150000) ? 0 : 1;
+        if (maxSerial >= 147000 && maxSerial <= 150000) return 0;
+        if (maxSerial >= 140000 && maxSerial < 147000) return 1;
+        return 2;
       }
       return 0;
     };

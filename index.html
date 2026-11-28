@@ -71,6 +71,8 @@
 
             <!-- Overlap Warning Alert Box -->
             <div id="overlap-error-alert" style="display: none; background:#fee2e2; border-color:#ef4444; color:#b91c1c; margin-bottom:1rem;" class="terbilang-banner"></div>
+            <!-- Soft Release Date vs Serial Order Warning -->
+            <div id="release-date-order-warning" style="display: none; background:#fef3c7; border: 1px solid #f59e0b; color:#92400e; padding: 0.65rem 1rem; border-radius: 8px; font-size: 0.85rem; margin-bottom:1rem;"></div>
 
             <div class="form-row" style="flex-wrap: wrap;">
               <div class="form-group" style="flex: 0.8; min-width: 120px;">
@@ -344,6 +346,9 @@
             <span id="hist-filtered-count-badge" style="font-size: 0.8rem; font-weight: normal; color: #64748b; margin-left: 0.5rem;">(Memuat data...)</span>
           </div>
           <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button id="btn-align-release-dates" class="btn btn-sm" style="display: flex; align-items: center; gap: 0.4rem; color: #fff; background: #0284c7; border-color: #0284c7;" title="Selaraskan Tgl Keluar Voucher agar berurutan mengikuti Seri Awal & Akhir (Tgl Uang Masuk tetap)">
+              📅 Selaraskan Tgl Keluar & Seri
+            </button>
             <button id="btn-reindex-nota-header" class="btn btn-warning btn-sm" style="display: flex; align-items: center; gap: 0.4rem; color: #fff; background: #ea580c; border-color: #ea580c;" title="Urutkan ulang nomor nota secara kronologis tanggal dan sinkronkan ke Cloud & Google Sheets">
               🔄 Rapikan Nomor Nota
             </button>
@@ -706,7 +711,9 @@ function handleRequest(e) {
         return (maxSerial >= 99000 && maxSerial <= 100000) ? 0 : 1;
       }
       if (code === 'V50') {
-        return (maxSerial >= 140000 && maxSerial <= 150000) ? 0 : 1;
+        if (maxSerial >= 147000 && maxSerial <= 150000) return 0;
+        if (maxSerial >= 140000 && maxSerial < 147000) return 1;
+        return 2;
       }
       return 0;
     }
@@ -1149,6 +1156,45 @@ function populateGeneralJournal(ss, rows) {
     </div>
   </div>
 
+  <!-- Align Voucher Release Dates Modal -->
+  <div id="align-dates-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.7); z-index: 1060; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+    <div style="background: white; padding: 1.5rem; border-radius: 12px; width: 95%; max-width: 860px; max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+        <h3 style="margin: 0; color: #0f172a;">📅 Preview Penyelarasan Tgl Keluar Voucher & Seri</h3>
+        <button id="btn-close-align-modal" style="background: none; border: none; font-size: 1.25rem; cursor: pointer; color: #64748b;">✕</button>
+      </div>
+      <p id="align-dates-summary" style="margin: 0 0 0.75rem 0; font-size: 0.9rem; color: #334155; line-height: 1.5;">
+        Hanya <b>Tgl Keluar Voucher</b> yang disesuaikan agar berurutan mengikuti <b>Seri Awal &amp; Akhir</b>. <b>Tgl Uang Masuk</b> tetap dipertahankan 100%.
+      </p>
+      <div style="overflow-y: auto; flex: 1; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 1rem;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+          <thead style="position: sticky; top: 0; background: #f8fafc; z-index: 1;">
+            <tr>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: center;">No. Nota</th>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: left;">Instansi</th>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: left;">Pecahan &amp; Seri</th>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: center;">Tgl Keluar Lama</th>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: center; color: #0284c7;">Tgl Keluar Baru</th>
+              <th style="padding: 0.6rem; border-bottom: 1px solid #e2e8f0; text-align: center; color: #15803d;">Tgl Uang Masuk (Tetap)</th>
+            </tr>
+          </thead>
+          <tbody id="align-dates-preview-tbody"></tbody>
+        </table>
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding-top: 0.5rem; border-top: 1px solid #e2e8f0;">
+        <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; color: #1e293b; cursor: pointer;">
+          <input type="checkbox" id="chk-align-reindex-nota" checked>
+          <span>Sekaligus rapikan ulang No. Nota mulai dari #</span>
+          <input type="number" id="input-align-start-nota" value="36" min="1" style="width: 72px; padding: 0.25rem 0.4rem; border: 1px solid #cbd5e1; border-radius: 4px; font-weight: bold;">
+        </label>
+        <div style="display: flex; gap: 0.5rem;">
+          <button id="btn-cancel-align-modal" class="btn btn-secondary btn-sm">Batal</button>
+          <button id="btn-apply-align-dates" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">✅ Terapkan &amp; Sync</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- JavaScript Modules -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1156,10 +1202,10 @@ function populateGeneralJournal(ss, rows) {
   <script src="js/terbilang.js"></script>
   <script src="js/serial-calc.js"></script>
   <!-- Application Scripts -->
-  <script src="js/database.js?v=7"></script>
-  <script src="js/excel-export.js?v=7"></script>
-  <script src="js/dashboard.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/database.js?v=8"></script>
+  <script src="js/excel-export.js?v=8"></script>
+  <script src="js/dashboard.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 
 </body>
 </html>
