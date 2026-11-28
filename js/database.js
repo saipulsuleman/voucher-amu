@@ -1524,7 +1524,7 @@ const DB = {
 
       if (tx.items && Array.isArray(tx.items) && tx.items.length > 0) {
         tx.items.forEach((item, idx) => {
-          const sig = `${tx.id}_item${idx}_${item.voucherCode || ''}_${item.startSerial || ''}_${item.endSerial || ''}_${pVoucher}_${pAdmin}_${tx.customerName || ''}_${tx.updatedAt || ''}_${tx.status || ''}`;
+          const sig = `${tx.id}_item${idx}_${item.voucherCode || ''}_${item.startSerial || ''}_${item.endSerial || ''}_${vDateStr}_${pDateStr}_${pVoucher}_${pAdmin}_${tx.customerName || ''}_${tx.updatedAt || ''}_${tx.status || ''}`;
           const itemAdmin = Number(item.adminSubtotal) || (Number(item.quantity) * 500);
           const itemClearing = (idx === 0) ? (Number(tx.clearingFee) || 0) : 0;
           const itemSubtotal = Number(item.itemSubtotal) || 0;
@@ -1564,7 +1564,7 @@ const DB = {
           allSignatures.push(sig);
         });
       } else {
-        const sig = `${tx.id}_MANUAL_-_-_${pVoucher}_${pAdmin}_${tx.customerName || ''}_${tx.updatedAt || ''}_${tx.status || ''}`;
+        const sig = `${tx.id}_MANUAL_-_-_${vDateStr}_${pDateStr}_${pVoucher}_${pAdmin}_${tx.customerName || ''}_${tx.updatedAt || ''}_${tx.status || ''}`;
         const expInfo = this.calculateExpiryDate(vDateStr, 'MANUAL');
         allPayloadRows.push({
           id: tx.id || '',

@@ -699,7 +699,7 @@ const App = {
       } else if (res.total === 0) {
         alert("⚠️ Tidak ada data transaksi di penyimpanan aplikasi ini (0 transaksi).\n\nJika data transaksi Anda tersimpan di Supabase Cloud, silakan klik 'Pull Data dari Supabase' terlebih dahulu, atau pastikan Anda membuka tab/domain yang menyimpan data transaksi.");
       } else if (res.success === res.total) {
-        alert(`✅ Sinkronisasi Google Sheets Berhasil!\n\nSeluruh ${res.success} transaksi (termasuk semua rincian pecahan kupon) telah berhasil disinkronkan ke Google Sheet.`);
+        alert(`✅ Permintaan Sync Google Sheets Terkirim!\n\nSeluruh ${res.success} transaksi telah dikirim ke Google Apps Script.\n\nCatatan: Jika tampilan Spreadsheet masih 19 kolom, salin ulang Skrip Code.gs v2.0 dari Panduan Setup Google Sheet, tempel ke Apps Script Spreadsheet Anda, lalu klik Deploy -> Manage Deployments -> Edit -> New Version.`);
       } else if (res.success > 0) {
         alert(`⚠️ Sync Sebagian Berhasil!\n${res.success} dari ${res.total} transaksi berhasil.\n${res.total - res.success} transaksi gagal. Silakan coba lagi.`);
       } else {
@@ -776,7 +776,7 @@ const App = {
       } else if (res.total === 0) {
         alert("⚠️ Tidak ada data transaksi di penyimpanan aplikasi ini (0 transaksi).\n\nJika data transaksi Anda tersimpan di Supabase Cloud, silakan klik 'Pull Data dari Supabase' terlebih dahulu, atau pastikan Anda membuka tab/domain yang menyimpan data transaksi.");
       } else if (res.success === res.total) {
-        alert(`✅ Sync ke Google Sheet Baru Selesai!\n${res.success} dari ${res.total} transaksi berhasil terkirim ke Google Sheets.`);
+        alert(`✅ Permintaan Sync ke Google Sheet Terkirim!\n${res.success} dari ${res.total} transaksi telah dikirim ke Google Apps Script.\n\nCatatan: Jika tampilan Spreadsheet masih 19 kolom, pastikan Code.gs v2.0 sudah di-paste dan di-deploy ulang sebagai New Version di Apps Script.`);
       } else if (res.success > 0) {
         alert(`⚠️ Sync Sebagian Berhasil!\n${res.success} dari ${res.total} transaksi berhasil terkirim.\n${res.total - res.success} transaksi gagal. Silakan coba lagi.`);
       } else {
