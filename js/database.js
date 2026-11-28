@@ -657,6 +657,11 @@ const DB = {
       if (maxSerial >= 140000 && maxSerial < 147000) return 1;
       return 2;
     }
+    if (code === 'V200' || code.includes('200')) {
+      if (maxSerial >= 94001 && maxSerial <= 95000) return 2;
+      if (maxSerial >= 95001 && maxSerial <= 100000) return 1;
+      return 0;
+    }
     return 0;
   },
 

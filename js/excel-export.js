@@ -207,19 +207,27 @@ const ExcelExport = {
       return serialA - serialB;
     };
 
-    // Sort comparator for Denomination Sheets: 1st by Batch Group, 2nd by Start Serial (continuous sequential order guarantee), 3rd by Nota
-    const sortRowsBySerial = (a, b) => {
-      const groupA = getBatchGroup(a);
-      const groupB = getBatchGroup(b);
-      if (groupA !== groupB) return groupA - groupB;
+    const toSortableYMD = (row) => {
+      const raw = String(row.voucherReleaseDate || row.voucher_release_date || row.voucherReleaseDateFormatted || row.dateFormatted || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+      const slash = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (slash) return `${slash[3]}-${slash[2].padStart(2, '0')}-${slash[1].padStart(2, '0')}`;
+      return '9999-99-99';
+    };
 
-      const serialA = parseInt(String(a.startSerial || a.start_serial || '').replace(/\D/g, ''), 10) || 0;
-      const serialB = parseInt(String(b.startSerial || b.start_serial || '').replace(/\D/g, ''), 10) || 0;
-      if (serialA !== serialB) return serialA - serialB;
+    // Sort comparator for Denomination Sheets: 1st by Tgl Keluar Voucher (chronological), 2nd by Nota, 3rd by Start Serial
+    const sortRowsBySerial = (a, b) => {
+      const dateA = toSortableYMD(a);
+      const dateB = toSortableYMD(b);
+      if (dateA !== dateB) return dateA.localeCompare(dateB);
 
       const notaA = parseInt(a.notaNumber || a.nota_number, 10) || 0;
       const notaB = parseInt(b.notaNumber || b.nota_number, 10) || 0;
-      return notaA - notaB;
+      if (notaA !== notaB) return notaA - notaB;
+
+      const serialA = parseInt(String(a.startSerial || a.start_serial || '').replace(/\D/g, ''), 10) || 0;
+      const serialB = parseInt(String(b.startSerial || b.start_serial || '').replace(/\D/g, ''), 10) || 0;
+      return serialA - serialB;
     };
 
     allRows.sort(sortRowsByNota);
