@@ -671,18 +671,44 @@ const DB = {
     return '';
   },
 
-  previewAlignVoucherReleaseDates() {
+  _diffDaysYMD(ymdEarlier, ymdLater) {
+    if (!ymdEarlier || !ymdLater) return 0;
+    const t1 = Date.parse(ymdEarlier.slice(0, 10) + 'T00:00:00Z');
+    const t2 = Date.parse(ymdLater.slice(0, 10) + 'T00:00:00Z');
+    if (isNaN(t1) || isNaN(t2)) return 0;
+    return Math.round((t2 - t1) / 86400000);
+  },
+
+  previewAlignVoucherReleaseDates(options = {}) {
     this.init();
+    const recoverOverGap = options.recoverOverGap !== false;
+    const maxGapDays = Number(options.maxGapDays) || 30;
     const txs = this.getTransactions() || [];
     const activeTxs = txs.filter(t => t.status !== 'VOID' && t.status !== 'DIBATALKAN');
     const groups = {};
+    const txOriginalVDate = {};
+    const txPaymentDate = {};
+    const txWorkingDate = {};
+    let recoveredCount = 0;
 
     activeTxs.forEach(tx => {
       const norm = this.normalizeTxDates(tx);
       const vYMD = this._toYMD(norm.voucherReleaseDate);
       const pYMD = this._toYMD(norm.paymentDate) || vYMD;
-      if (!vYMD || !tx.items || !Array.isArray(tx.items)) return;
+      if (!vYMD) return;
 
+      txOriginalVDate[tx.id] = vYMD;
+      txPaymentDate[tx.id] = pYMD;
+
+      // Pulihkan jika terlanjur tertarik terlalu jauh (> maxGapDays) dari Tgl Uang Masuk
+      let startV = vYMD <= pYMD ? vYMD : pYMD;
+      if (recoverOverGap && this._diffDaysYMD(vYMD, pYMD) > maxGapDays) {
+        startV = pYMD;
+        recoveredCount++;
+      }
+      txWorkingDate[tx.id] = startV;
+
+      if (!tx.items || !Array.isArray(tx.items)) return;
       tx.items.forEach(item => {
         const startNum = parseInt(String(item.startSerial || '').replace(/\D/g, ''), 10);
         if (isNaN(startNum) || startNum <= 0) return;
@@ -696,51 +722,59 @@ const DB = {
           txId: tx.id,
           startNum,
           endNum,
-          currentVDateYMD: vYMD,
           paymentDateYMD: pYMD
         });
       });
     });
 
-    const txAlignedDateMap = {};
     Object.keys(groups).forEach(key => {
-      const list = groups[key];
-      list.sort((a, b) => {
+      groups[key].sort((a, b) => {
         if (a.startNum !== b.startNum) return a.startNum - b.startNum;
         if (a.endNum !== b.endNum) return a.endNum - b.endNum;
         return a.paymentDateYMD.localeCompare(b.paymentDateYMD);
       });
-
-      const n = list.length;
-      if (n === 0) return;
-      const aligned = new Array(n);
-      const lastUpper = list[n - 1].currentVDateYMD <= list[n - 1].paymentDateYMD
-        ? list[n - 1].currentVDateYMD
-        : list[n - 1].paymentDateYMD;
-      aligned[n - 1] = lastUpper;
-
-      for (let i = n - 2; i >= 0; i--) {
-        const selfBound = list[i].currentVDateYMD <= list[i].paymentDateYMD
-          ? list[i].currentVDateYMD
-          : list[i].paymentDateYMD;
-        aligned[i] = selfBound <= aligned[i + 1] ? selfBound : aligned[i + 1];
-      }
-
-      list.forEach((entry, idx) => {
-        const prev = txAlignedDateMap[entry.txId];
-        if (!prev || aligned[idx] < prev) {
-          txAlignedDateMap[entry.txId] = aligned[idx];
-        }
-      });
     });
+
+    // Multi-pass convergence agar transaksi multi-pecahan tetap monotonik di seluruh pecahan
+    const maxPasses = 15;
+    for (let pass = 0; pass < maxPasses; pass++) {
+      let changedInPass = false;
+      Object.keys(groups).forEach(key => {
+        const list = groups[key];
+        const n = list.length;
+        if (n === 0) return;
+
+        const aligned = new Array(n);
+        aligned[n - 1] = txWorkingDate[list[n - 1].txId];
+
+        for (let i = n - 2; i >= 0; i--) {
+          const selfDate = txWorkingDate[list[i].txId];
+          const nextDate = aligned[i + 1];
+          if (nextDate < selfDate) {
+            // Pengaman lintas bulan/batch: jangan tarik mundur jika selisih > maxGapDays
+            const gapToPayment = this._diffDaysYMD(nextDate, list[i].paymentDateYMD);
+            aligned[i] = gapToPayment > maxGapDays ? selfDate : nextDate;
+          } else {
+            aligned[i] = selfDate;
+          }
+        }
+
+        list.forEach((entry, idx) => {
+          if (aligned[idx] < txWorkingDate[entry.txId]) {
+            txWorkingDate[entry.txId] = aligned[idx];
+            changedInPass = true;
+          }
+        });
+      });
+      if (!changedInPass) break;
+    }
 
     const changes = [];
     activeTxs.forEach(tx => {
-      const norm = this.normalizeTxDates(tx);
-      const oldVDate = this._toYMD(norm.voucherReleaseDate);
-      const pDate = this._toYMD(norm.paymentDate) || oldVDate;
-      const newVDate = txAlignedDateMap[tx.id];
-      if (newVDate && newVDate !== oldVDate) {
+      const oldVDate = txOriginalVDate[tx.id];
+      const pDate = txPaymentDate[tx.id] || oldVDate;
+      const newVDate = txWorkingDate[tx.id];
+      if (oldVDate && newVDate && newVDate !== oldVDate) {
         const serialSummary = (tx.items || [])
           .map(it => `${it.voucherCode || ''} (${it.startSerial || '-'}-${it.endSerial || '-'})`)
           .join(', ');
@@ -757,13 +791,16 @@ const DB = {
     });
 
     changes.sort((a, b) => (parseInt(a.notaNumber, 10) || 0) - (parseInt(b.notaNumber, 10) || 0));
-    return { totalScanned: activeTxs.length, changes };
+    return { totalScanned: activeTxs.length, recoveredCount, changes };
   },
 
   async applyAlignedVoucherReleaseDates(options = {}) {
     try {
       this.init();
-      const preview = this.previewAlignVoucherReleaseDates();
+      const preview = this.previewAlignVoucherReleaseDates({
+        recoverOverGap: options.recoverOverGap !== false,
+        maxGapDays: options.maxGapDays || 30
+      });
       if (!preview.changes || preview.changes.length === 0) {
         return { success: true, updatedCount: 0, message: 'Semua Tgl Keluar Voucher sudah berurutan dengan seri.' };
       }

@@ -1182,11 +1182,17 @@ function populateGeneralJournal(ss, rows) {
         </table>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding-top: 0.5rem; border-top: 1px solid #e2e8f0;">
-        <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; color: #1e293b; cursor: pointer;">
-          <input type="checkbox" id="chk-align-reindex-nota" checked>
-          <span>Sekaligus rapikan ulang No. Nota mulai dari #</span>
-          <input type="number" id="input-align-start-nota" value="36" min="1" style="width: 72px; padding: 0.25rem 0.4rem; border: 1px solid #cbd5e1; border-radius: 4px; font-weight: bold;">
-        </label>
+        <div style="display: flex; flex-direction: column; gap: 0.35rem;">
+          <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: #0f172a; cursor: pointer;">
+            <input type="checkbox" id="chk-align-recover-gap" checked>
+            <span>Pulihkan Tgl Keluar yang terpaut &gt; 30 hari dari Tgl Uang Masuk (anti-tarik lintas bulan)</span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; color: #1e293b; cursor: pointer;">
+            <input type="checkbox" id="chk-align-reindex-nota" checked>
+            <span>Sekaligus rapikan ulang No. Nota mulai dari #</span>
+            <input type="number" id="input-align-start-nota" value="36" min="1" style="width: 72px; padding: 0.25rem 0.4rem; border: 1px solid #cbd5e1; border-radius: 4px; font-weight: bold;">
+          </label>
+        </div>
         <div style="display: flex; gap: 0.5rem;">
           <button id="btn-cancel-align-modal" class="btn btn-secondary btn-sm">Batal</button>
           <button id="btn-apply-align-dates" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">✅ Terapkan &amp; Sync</button>
@@ -1202,10 +1208,10 @@ function populateGeneralJournal(ss, rows) {
   <script src="js/terbilang.js"></script>
   <script src="js/serial-calc.js"></script>
   <!-- Application Scripts -->
-  <script src="js/database.js?v=8"></script>
-  <script src="js/excel-export.js?v=8"></script>
-  <script src="js/dashboard.js?v=8"></script>
-  <script src="js/app.js?v=8"></script>
+  <script src="js/database.js?v=9"></script>
+  <script src="js/excel-export.js?v=9"></script>
+  <script src="js/dashboard.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
 
 </body>
 </html>

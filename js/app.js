@@ -505,18 +505,19 @@ const App = {
     document.getElementById('btn-close-align-modal')?.addEventListener('click', closeAlignModal);
     document.getElementById('btn-cancel-align-modal')?.addEventListener('click', closeAlignModal);
 
-    document.getElementById('btn-align-release-dates')?.addEventListener('click', () => {
-      const preview = DB.previewAlignVoucherReleaseDates();
-      if (!preview.changes || preview.changes.length === 0) {
-        alert('✅ Seluruh Tgl Keluar Voucher sudah berurutan sesuai Seri Awal & Akhir pada setiap pecahan/blok seri!');
-        return;
-      }
+    const renderAlignPreview = () => {
+      const recoverOverGap = document.getElementById('chk-align-recover-gap')?.checked ?? true;
+      const preview = DB.previewAlignVoucherReleaseDates({ recoverOverGap, maxGapDays: 30 });
       const summaryEl = document.getElementById('align-dates-summary');
       if (summaryEl) {
-        summaryEl.innerHTML = `Ditemukan <b>${preview.changes.length} transaksi</b> (dari ${preview.totalScanned} transaksi aktif) yang <b>Tgl Keluar Voucher</b>-nya perlu disesuaikan agar berurutan dengan seri. <b>Tgl Uang Masuk tetap dipertahankan 100%.</b>`;
+        summaryEl.innerHTML = `Ditemukan <b>${preview.changes.length} transaksi</b> (dari ${preview.totalScanned} transaksi aktif${preview.recoveredCount > 0 ? `, termasuk <b>${preview.recoveredCount} nota</b> dipulihkan dari selisih &gt;30 hari` : ''}) yang <b>Tgl Keluar Voucher</b>-nya disesuaikan. <b>Tgl Uang Masuk tetap dipertahankan 100%.</b>`;
       }
       const tbody = document.getElementById('align-dates-preview-tbody');
       if (tbody) {
+        if (!preview.changes || preview.changes.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" style="padding: 1rem; text-align: center; color: #15803d; font-weight: 600;">✅ Tidak ada perubahan diperlukan.</td></tr>';
+          return preview;
+        }
         const fmt = (ymd) => {
           if (!ymd || ymd.length < 10) return ymd || '-';
           const [y, m, d] = ymd.slice(0, 10).split('-');
@@ -533,11 +534,23 @@ const App = {
           </tr>
         `).join('');
       }
+      return preview;
+    };
+
+    document.getElementById('chk-align-recover-gap')?.addEventListener('change', () => renderAlignPreview());
+
+    document.getElementById('btn-align-release-dates')?.addEventListener('click', () => {
+      const preview = renderAlignPreview();
+      if (!preview.changes || preview.changes.length === 0) {
+        alert('✅ Seluruh Tgl Keluar Voucher sudah berurutan sesuai Seri Awal & Akhir pada setiap pecahan/blok seri!');
+        return;
+      }
       if (alignModal) alignModal.style.display = 'flex';
     });
 
     document.getElementById('btn-apply-align-dates')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
+      const recoverOverGap = document.getElementById('chk-align-recover-gap')?.checked ?? true;
       const reindexNota = document.getElementById('chk-align-reindex-nota')?.checked ?? true;
       const startNotaNo = parseInt(document.getElementById('input-align-start-nota')?.value, 10) || 36;
       const origText = btn.innerHTML;
@@ -545,6 +558,8 @@ const App = {
       btn.innerHTML = '⏳ Menerapkan & Sync...';
       try {
         const res = await DB.applyAlignedVoucherReleaseDates({
+          recoverOverGap,
+          maxGapDays: 30,
           reindexNota,
           startNotaNo,
           onSupabaseProgress: (curr, total) => { btn.innerHTML = `⏳ Sync Supabase (${curr}/${total})...`; },
