@@ -643,7 +643,7 @@
           <button id="btn-copy-codegs" class="btn btn-sm" style="background: #0284c7; color: white; border: none;">📋 Salin Skrip Code.gs</button>
         </div>
         <textarea id="codegs-textarea" readonly style="width: 100%; height: 260px; font-family: monospace; font-size: 0.8rem; background: #0f172a; color: #38bdf8; padding: 0.75rem; border-radius: 6px; border: none; resize: vertical;">
-// VOUCHER AMU APPS SCRIPT v2.1 (20 Kolom Dual-Date + Sort Kronologis)
+// VOUCHER AMU APPS SCRIPT v2.2 (20 Kolom Dual-Date + Sort Kronologis & Seri)
 function doGet(e) {
   if (e && e.parameter && e.parameter.action === 'ping') {
     return responseJSON({ status: 'success', message: 'Google Apps Script Web App Connected' });
@@ -715,6 +715,11 @@ function handleRequest(e) {
         if (maxSerial >= 140000 && maxSerial < 147000) return 1;
         return 2;
       }
+      if (code === 'V200') {
+        if (maxSerial >= 94001 && maxSerial <= 95000) return 2;
+        if (maxSerial >= 95001 && maxSerial <= 100000) return 1;
+        return 0;
+      }
       return 0;
     }
 
@@ -745,20 +750,24 @@ function handleRequest(e) {
       return '9999-99-99';
     }
 
-    // Helper to sort denomination sheets chronologically: Tgl Keluar Voucher -> No. Nota -> Start Serial
+    // Helper to sort denomination sheets chronologically: Tgl Keluar Voucher -> BatchGroup -> Start Serial -> No. Nota
     function sortRowsBySerial(list) {
       return list.sort(function(a, b) {
         var dateA = toSortableYMD(a);
         var dateB = toSortableYMD(b);
         if (dateA !== dateB) return dateA < dateB ? -1 : 1;
 
-        var notaA = parseInt(a.nota_number, 10) || 0;
-        var notaB = parseInt(b.nota_number, 10) || 0;
-        if (notaA !== notaB) return notaA - notaB;
+        var groupA = getBatchGroup(a);
+        var groupB = getBatchGroup(b);
+        if (groupA !== groupB) return groupA - groupB;
 
         var serialA = parseInt(String(a.start_serial || '').replace(/\D/g, ''), 10) || 0;
         var serialB = parseInt(String(b.start_serial || '').replace(/\D/g, ''), 10) || 0;
-        return serialA - serialB;
+        if (serialA !== serialB) return serialA - serialB;
+
+        var notaA = parseInt(a.nota_number, 10) || 0;
+        var notaB = parseInt(b.nota_number, 10) || 0;
+        return notaA - notaB;
       });
     }
 
@@ -1220,10 +1229,10 @@ function populateGeneralJournal(ss, rows) {
   <script src="js/terbilang.js"></script>
   <script src="js/serial-calc.js"></script>
   <!-- Application Scripts -->
-  <script src="js/database.js?v=10"></script>
-  <script src="js/excel-export.js?v=10"></script>
-  <script src="js/dashboard.js?v=10"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="js/database.js?v=11"></script>
+  <script src="js/excel-export.js?v=11"></script>
+  <script src="js/dashboard.js?v=11"></script>
+  <script src="js/app.js?v=11"></script>
 
 </body>
 </html>

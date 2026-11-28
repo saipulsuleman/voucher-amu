@@ -189,6 +189,11 @@ const ExcelExport = {
         if (maxSerial >= 140000 && maxSerial < 147000) return 1;
         return 2;
       }
+      if (code === 'V200' || code.includes('200')) {
+        if (maxSerial >= 94001 && maxSerial <= 95000) return 2;
+        if (maxSerial >= 95001 && maxSerial <= 100000) return 1;
+        return 0;
+      }
       return 0;
     };
 
@@ -215,19 +220,23 @@ const ExcelExport = {
       return '9999-99-99';
     };
 
-    // Sort comparator for Denomination Sheets: 1st by Tgl Keluar Voucher (chronological), 2nd by Nota, 3rd by Start Serial
+    // Sort comparator for Denomination Sheets: 1st by Tgl Keluar Voucher (chronological), 2nd by BatchGroup, 3rd by Start Serial, 4th by Nota
     const sortRowsBySerial = (a, b) => {
       const dateA = toSortableYMD(a);
       const dateB = toSortableYMD(b);
       if (dateA !== dateB) return dateA.localeCompare(dateB);
 
-      const notaA = parseInt(a.notaNumber || a.nota_number, 10) || 0;
-      const notaB = parseInt(b.notaNumber || b.nota_number, 10) || 0;
-      if (notaA !== notaB) return notaA - notaB;
+      const groupA = getBatchGroup(a);
+      const groupB = getBatchGroup(b);
+      if (groupA !== groupB) return groupA - groupB;
 
       const serialA = parseInt(String(a.startSerial || a.start_serial || '').replace(/\D/g, ''), 10) || 0;
       const serialB = parseInt(String(b.startSerial || b.start_serial || '').replace(/\D/g, ''), 10) || 0;
-      return serialA - serialB;
+      if (serialA !== serialB) return serialA - serialB;
+
+      const notaA = parseInt(a.notaNumber || a.nota_number, 10) || 0;
+      const notaB = parseInt(b.notaNumber || b.nota_number, 10) || 0;
+      return notaA - notaB;
     };
 
     allRows.sort(sortRowsByNota);
