@@ -252,12 +252,40 @@ const DB = {
     return { paymentVoucher: pVoucher, paymentAdmin: pAdmin, payment_voucher: pVoucher, payment_admin: pAdmin };
   },
 
+  normalizeTxDates(tx) {
+    if (!tx) return { voucherReleaseDate: '', paymentDate: '', transactionDate: '' };
+    // Tanggal Keluar Voucher: Menentukan urutan fisik kupon dan nota
+    let vDate = tx.voucherReleaseDate || tx.voucher_release_date || tx.transactionDate || tx.transaction_date || tx.date || '';
+    if (vDate && vDate.includes('T')) vDate = vDate.split('T')[0];
+    else if (vDate && vDate.includes(' ')) vDate = vDate.split(' ')[0];
+
+    // Tanggal Uang Masuk: Menentukan kwitansi & mutasi kas/bank
+    let pDate = tx.paymentDate || tx.payment_date || tx.transactionDate || tx.transaction_date || tx.date || vDate || '';
+    if (pDate && pDate.includes('T')) pDate = pDate.split('T')[0];
+    else if (pDate && pDate.includes(' ')) pDate = pDate.split(' ')[0];
+
+    tx.voucherReleaseDate = vDate;
+    tx.voucher_release_date = vDate;
+    tx.paymentDate = pDate || vDate;
+    tx.payment_date = pDate || vDate;
+    // Backward compatibility alias: transactionDate diisi voucherReleaseDate
+    tx.transactionDate = vDate || pDate;
+    tx.transaction_date = vDate || pDate;
+
+    return {
+      voucherReleaseDate: tx.voucherReleaseDate,
+      paymentDate: tx.paymentDate,
+      transactionDate: tx.transactionDate
+    };
+  },
+
   getTransactions() {
     this.init();
     try {
       let transactions = JSON.parse(this.getStorage().getItem(this.KEYS.TRANSACTIONS)) || [];
       transactions.forEach(t => {
         this.normalizeTxPaymentMethods(t);
+        this.normalizeTxDates(t);
         if (t.items && Array.isArray(t.items)) {
           const seen = new Set();
           t.items = t.items.filter(item => {
@@ -277,6 +305,7 @@ const DB = {
   saveTransaction(txData) {
     this.init();
     this.normalizeTxPaymentMethods(txData);
+    this.normalizeTxDates(txData);
     const transactions = this.getTransactions();
     
     let isEdit = false;
@@ -523,14 +552,31 @@ const DB = {
         return { success: true, count: 0, maxNota: 0, supabaseResult: { total: 0, success: 0 }, gsheetResult: { total: 0, success: 0 } };
       }
 
-      // Urutkan ascending secara ketat berdasarkan tanggal transaksi, lalu createdAt
+      // Urutkan ascending secara ketat: 1. Tanggal Keluar Voucher, 2. Seri Awal terendah, 3. createdAt, 4. No. Nota
       txs.sort((a, b) => {
-        let dateA = new Date(a.transactionDate || a.createdAt || 0).getTime();
-        let dateB = new Date(b.transactionDate || b.createdAt || 0).getTime();
+        const vDateA = a.voucherReleaseDate || a.transactionDate || a.createdAt || 0;
+        const vDateB = b.voucherReleaseDate || b.transactionDate || b.createdAt || 0;
+        let dateA = new Date(vDateA).getTime();
+        let dateB = new Date(vDateB).getTime();
         if (isNaN(dateA)) dateA = 0;
         if (isNaN(dateB)) dateB = 0;
         
         if (dateA !== dateB) return dateA - dateB;
+
+        // Jika tanggal keluar sama, urutkan berdasarkan nomor seri awal terendah
+        const getLowestSerial = (tx) => {
+          if (!tx.items || !Array.isArray(tx.items) || tx.items.length === 0) return 999999999;
+          let minS = 999999999;
+          tx.items.forEach(it => {
+            const s = parseInt(String(it.startSerial || '').replace(/\D/g, ''), 10);
+            if (!isNaN(s) && s < minS) minS = s;
+          });
+          return minS;
+        };
+
+        const sA = getLowestSerial(a);
+        const sB = getLowestSerial(b);
+        if (sA !== sB && sA !== 999999999 && sB !== 999999999) return sA - sB;
 
         let createA = new Date(a.createdAt || 0).getTime();
         let createB = new Date(b.createdAt || 0).getTime();
@@ -818,10 +864,13 @@ const DB = {
     try {
       const endpoint = `${cfg.url}/rest/v1/transactions`;
       if (typeof fetch !== 'undefined') {
+        const normalizedDates = this.normalizeTxDates(tx);
         const headerRow = {
           id: tx.id,
           nota_number: String(tx.notaNumber),
-          transaction_date: tx.transactionDate || tx.date,
+          transaction_date: normalizedDates.transactionDate,
+          voucher_release_date: normalizedDates.voucherReleaseDate,
+          payment_date: normalizedDates.paymentDate,
           customer_name: tx.customerName || '',
           officer_name: tx.officerName || 'Saipul Karim Suleman',
           total_sheets: Number(tx.totalSheets) || (tx.items ? tx.items.reduce((s, i) => s + (Number(i.quantity) || 0), 0) : 0),
@@ -1081,13 +1130,28 @@ const DB = {
         if (rawDateStr.includes('T')) rawDateStr = rawDateStr.split('T')[0];
         else if (rawDateStr.includes(' ')) rawDateStr = rawDateStr.split(' ')[0];
 
+        let rawVDateStr = row.voucher_release_date ? String(row.voucher_release_date).trim() : '';
+        if (rawVDateStr.includes('T')) rawVDateStr = rawVDateStr.split('T')[0];
+        else if (rawVDateStr.includes(' ')) rawVDateStr = rawVDateStr.split(' ')[0];
+
+        let rawPDateStr = row.payment_date ? String(row.payment_date).trim() : '';
+        if (rawPDateStr.includes('T')) rawPDateStr = rawPDateStr.split('T')[0];
+        else if (rawPDateStr.includes(' ')) rawPDateStr = rawPDateStr.split(' ')[0];
+
+        const finalVDate = rawVDateStr || rawDateStr;
+        const finalPDate = rawPDateStr || rawDateStr || finalVDate;
+
         const rowPV = row.payment_voucher || row.paymentVoucher || row.payment_method_voucher || row.payment_method || row.paymentMethod || 'Tunai';
         const rowPA = row.payment_admin || row.paymentAdmin || row.payment_method_admin || row.payment_method || row.paymentMethod || 'Tunai';
 
         const txObj = {
           id: row.id,
           notaNumber: isNaN(parseInt(row.nota_number, 10)) ? row.nota_number : parseInt(row.nota_number, 10),
-          transactionDate: rawDateStr || row.transaction_date,
+          transactionDate: finalVDate || rawDateStr,
+          voucherReleaseDate: finalVDate,
+          voucher_release_date: finalVDate,
+          paymentDate: finalPDate,
+          payment_date: finalPDate,
           customerName: row.customer_name,
           officerName: row.officer_name || 'Saipul Karim Suleman',
           totalSheets: Number(row.total_sheets) || 0,
@@ -1452,7 +1516,10 @@ const DB = {
     sortedTxs.forEach((tx) => {
       const pVoucher = tx.paymentMethodVoucher || tx.paymentMethod || tx.paymentVoucher || tx.payment_voucher || 'Tunai';
       const pAdmin = tx.paymentMethodAdmin || tx.paymentMethod || tx.paymentAdmin || tx.payment_admin || 'Tunai';
-      const dateInfo = this.parseDateFields(tx.transactionDate || tx.date || tx.createdAt);
+      const vDateStr = tx.voucherReleaseDate || tx.voucher_release_date || tx.transactionDate || tx.date || tx.createdAt || '';
+      const pDateStr = tx.paymentDate || tx.payment_date || tx.transactionDate || tx.date || tx.createdAt || vDateStr || '';
+      const vDateInfo = this.parseDateFields(vDateStr);
+      const pDateInfo = this.parseDateFields(pDateStr);
       const officer = tx.officerName || 'Saipul Karim Suleman';
 
       if (tx.items && Array.isArray(tx.items) && tx.items.length > 0) {
@@ -1462,16 +1529,20 @@ const DB = {
           const itemClearing = (idx === 0) ? (Number(tx.clearingFee) || 0) : 0;
           const itemSubtotal = Number(item.itemSubtotal) || 0;
           const itemTotal = itemSubtotal + itemAdmin + itemClearing; // Full balanced row amount for spreadsheet reconciliation
-          const expInfo = this.calculateExpiryDate(tx.transactionDate || tx.date || tx.createdAt, item.voucherCode);
+          const expInfo = this.calculateExpiryDate(vDateStr, item.voucherCode);
 
           allPayloadRows.push({
             id: tx.id || '',
             item_no: idx + 1,
             nota_number: tx.notaNumber || '',
-            transaction_date: tx.transactionDate || tx.date || '',
-            date_formatted: dateInfo.dateFormatted,
-            month_name: dateInfo.monthName,
-            year_str: dateInfo.yearStr,
+            voucher_release_date: vDateStr,
+            voucher_release_date_formatted: vDateInfo.dateFormatted,
+            payment_date: pDateStr,
+            payment_date_formatted: pDateInfo.dateFormatted,
+            transaction_date: vDateStr || tx.transactionDate || tx.date || '',
+            date_formatted: vDateInfo.dateFormatted,
+            month_name: vDateInfo.monthName,
+            year_str: vDateInfo.yearStr,
             customer_name: tx.customerName || '',
             voucher_code: (item.voucherCode || '').toUpperCase(),
             voucher_label: this.getVoucherLabel(item),
@@ -1494,15 +1565,19 @@ const DB = {
         });
       } else {
         const sig = `${tx.id}_MANUAL_-_-_${pVoucher}_${pAdmin}_${tx.customerName || ''}_${tx.updatedAt || ''}_${tx.status || ''}`;
-        const expInfo = this.calculateExpiryDate(tx.transactionDate || tx.date || tx.createdAt, 'MANUAL');
+        const expInfo = this.calculateExpiryDate(vDateStr, 'MANUAL');
         allPayloadRows.push({
           id: tx.id || '',
           item_no: 1,
           nota_number: tx.notaNumber || '',
-          transaction_date: tx.transactionDate || tx.date || '',
-          date_formatted: dateInfo.dateFormatted,
-          month_name: dateInfo.monthName,
-          year_str: dateInfo.yearStr,
+          voucher_release_date: vDateStr,
+          voucher_release_date_formatted: vDateInfo.dateFormatted,
+          payment_date: pDateStr,
+          payment_date_formatted: pDateInfo.dateFormatted,
+          transaction_date: vDateStr || tx.transactionDate || tx.date || '',
+          date_formatted: vDateInfo.dateFormatted,
+          month_name: vDateInfo.monthName,
+          year_str: vDateInfo.yearStr,
           customer_name: tx.customerName || '',
           voucher_code: 'MANUAL',
           voucher_label: 'Voucher',
@@ -1591,7 +1666,7 @@ const DB = {
   },
 
   notifyDataChanged(source = 'local') {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
       window.dispatchEvent(new CustomEvent('amu-transactions-changed', { detail: { source } }));
     }
   },

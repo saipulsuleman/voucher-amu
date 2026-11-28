@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS public.transactions (
     id TEXT PRIMARY KEY,
     nota_number TEXT NOT NULL,
     transaction_date DATE NOT NULL,
+    voucher_release_date DATE,
+    payment_date DATE,
     customer_name TEXT NOT NULL,
     officer_name TEXT NOT NULL,
     total_sheets INTEGER NOT NULL,
@@ -91,6 +93,8 @@ CREATE POLICY "Allow anon and auth delete transaction_items" ON public.transacti
 -- SKRIP MIGRASI / UPDATE SCHEMA UNTUK DATABASE DENGAN SCHEMA LAMA
 -- (Jalankan di Supabase SQL Editor jika terjadi error PGRST204 / RLS 42501)
 -- ====================================================================
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS voucher_release_date DATE;
+ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_date DATE;
 ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_voucher TEXT DEFAULT 'Tunai';
 ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_admin TEXT DEFAULT 'Tunai';
 ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS clearing_fee NUMERIC DEFAULT 0;

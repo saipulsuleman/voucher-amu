@@ -121,7 +121,10 @@ const ExcelExport = {
     };
 
     activeTx.forEach(tx => {
-      const dateInfo = this.parseDateFields(tx.transactionDate);
+      const vDateStr = tx.voucherReleaseDate || tx.voucher_release_date || tx.transactionDate || '';
+      const pDateStr = tx.paymentDate || tx.payment_date || tx.transactionDate || vDateStr || '';
+      const vDateInfo = this.parseDateFields(vDateStr);
+      const pDateInfo = this.parseDateFields(pDateStr);
       const pVoucher = tx.paymentVoucher || tx.payment_voucher || 'Tunai';
       const pAdmin = tx.paymentAdmin || tx.payment_admin || 'Tunai';
       const officer = tx.officerName || 'Saipul Karim Suleman';
@@ -136,13 +139,17 @@ const ExcelExport = {
           const itemSubtotal = Number(item.itemSubtotal) || 0;
           const itemTotal = itemSubtotal + itemAdmin + itemClearing; // Full balanced row amount for spreadsheet reconciliation
 
-          const expInfo = (typeof DB !== 'undefined' && DB.calculateExpiryDate) ? DB.calculateExpiryDate(tx.transactionDate, item.voucherCode) : { dateFormatted: '-', status: 'AKTIF' };
+          const expInfo = (typeof DB !== 'undefined' && DB.calculateExpiryDate) ? DB.calculateExpiryDate(vDateStr, item.voucherCode) : { dateFormatted: '-', status: 'AKTIF' };
 
           const rowData = {
             notaNumber: tx.notaNumber,
-            dateFormatted: dateInfo.dateFormatted,
-            monthName: dateInfo.monthName,
-            yearStr: dateInfo.yearStr,
+            voucherReleaseDate: vDateStr,
+            voucherReleaseDateFormatted: vDateInfo.dateFormatted,
+            paymentDate: pDateStr,
+            paymentDateFormatted: pDateInfo.dateFormatted,
+            dateFormatted: vDateInfo.dateFormatted,
+            monthName: vDateInfo.monthName,
+            yearStr: vDateInfo.yearStr,
             customerName: tx.customerName || '',
             voucherLabel: this.getVoucherLabel(item),
             startSerial: item.startSerial || '',
@@ -350,46 +357,48 @@ const ExcelExport = {
   buildTableWorksheet(sheetName, rows, titleSuffix = "") {
     let ws = ` <Worksheet ss:Name="${sheetName}">
   <Table>
-   <!-- Column Widths A-S (19 Columns) -->
+   <!-- Column Widths A-T (20 Columns) -->
    <Column ss:Width="40"/>  <!-- A: No -->
    <Column ss:Width="65"/>  <!-- B: No. Nota -->
-   <Column ss:Width="85"/>  <!-- C: Tanggal -->
-   <Column ss:Width="65"/>  <!-- D: Bulan -->
-   <Column ss:Width="55"/>  <!-- E: Tahun -->
-   <Column ss:Width="160"/> <!-- F: Nama Instansi -->
-   <Column ss:Width="110"/> <!-- G: Pecahan -->
-   <Column ss:Width="80"/>  <!-- H: Seri Awal -->
-   <Column ss:Width="80"/>  <!-- I: Seri Akhir -->
-   <Column ss:Width="60"/>  <!-- J: Lembar -->
-   <Column ss:Width="110"/> <!-- K: Subtotal Nominal -->
-   <Column ss:Width="100"/> <!-- L: Metode Pembayaran Voucher -->
-   <Column ss:Width="90"/>  <!-- M: Admin -->
-   <Column ss:Width="100"/> <!-- N: Metode Pembayaran Admin -->
-   <Column ss:Width="90"/>  <!-- O: Biaya Clearing -->
-   <Column ss:Width="110"/> <!-- P: Total -->
-   <Column ss:Width="140"/> <!-- Q: Petugas / TTD -->
-   <Column ss:Width="105"/> <!-- R: Tgl Kadaluarsa -->
-   <Column ss:Width="115"/> <!-- S: Status Kadaluarsa -->
+   <Column ss:Width="95"/>  <!-- C: Tgl Keluar Voucher -->
+   <Column ss:Width="95"/>  <!-- D: Tgl Uang Masuk -->
+   <Column ss:Width="65"/>  <!-- E: Bulan -->
+   <Column ss:Width="55"/>  <!-- F: Tahun -->
+   <Column ss:Width="160"/> <!-- G: Nama Instansi -->
+   <Column ss:Width="110"/> <!-- H: Pecahan -->
+   <Column ss:Width="80"/>  <!-- I: Seri Awal -->
+   <Column ss:Width="80"/>  <!-- J: Seri Akhir -->
+   <Column ss:Width="60"/>  <!-- K: Lembar -->
+   <Column ss:Width="110"/> <!-- L: Subtotal Nominal -->
+   <Column ss:Width="100"/> <!-- M: Metode Pembayaran Voucher -->
+   <Column ss:Width="90"/>  <!-- N: Admin -->
+   <Column ss:Width="100"/> <!-- O: Metode Pembayaran Admin -->
+   <Column ss:Width="90"/>  <!-- P: Biaya Clearing -->
+   <Column ss:Width="110"/> <!-- Q: Total -->
+   <Column ss:Width="140"/> <!-- R: Petugas / TTD -->
+   <Column ss:Width="105"/> <!-- S: Tgl Kadaluarsa -->
+   <Column ss:Width="115"/> <!-- T: Status Kadaluarsa -->
 
    <!-- Kop Surat Perusahaan -->
    <Row ss:Height="24">
-    <Cell ss:MergeAcross="18" ss:StyleID="KopCompany"><Data ss:Type="String">PT. ARBA MITRA USAHA GORONTALO (SPBU 74-961-4)</Data></Cell>
+    <Cell ss:MergeAcross="19" ss:StyleID="KopCompany"><Data ss:Type="String">PT. ARBA MITRA USAHA GORONTALO (SPBU 74-961-4)</Data></Cell>
    </Row>
    <Row ss:Height="20">
-    <Cell ss:MergeAcross="18" ss:StyleID="KopTitle"><Data ss:Type="String">LAPORAN PENJUALAN VOUCHER - ${sheetName.toUpperCase()}${titleSuffix ? ' (' + titleSuffix + ')' : ''}</Data></Cell>
+    <Cell ss:MergeAcross="19" ss:StyleID="KopTitle"><Data ss:Type="String">LAPORAN PENJUALAN VOUCHER - ${sheetName.toUpperCase()}${titleSuffix ? ' (' + titleSuffix + ')' : ''}</Data></Cell>
    </Row>
    <Row ss:Height="18">
-    <Cell ss:MergeAcross="18" ss:StyleID="KopSubTitle"><Data ss:Type="String">Sistem Otomasi Voucher &amp; Nota Kwitansi | Periode: ${titleSuffix || 'Semua Periode'}</Data></Cell>
+    <Cell ss:MergeAcross="19" ss:StyleID="KopSubTitle"><Data ss:Type="String">Sistem Otomasi Voucher &amp; Nota Kwitansi | Periode: ${titleSuffix || 'Semua Periode'}</Data></Cell>
    </Row>
 
    <!-- Baris Kosong (Skip 1 Row) -->
    <Row ss:Height="14"/>
 
-   <!-- Header Row (Red, White Bold Text - 19 Columns) -->
+   <!-- Header Row (Red, White Bold Text - 20 Columns) -->
    <Row ss:Height="28">
     <Cell ss:StyleID="Header"><Data ss:Type="String">No.</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">No. Nota</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Tanggal</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Tgl Keluar Voucher</Data></Cell>
+    <Cell ss:StyleID="Header"><Data ss:Type="String">Tgl Uang Masuk</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">Bulan</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">Tahun</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">Nama Instansi</Data></Cell>
@@ -425,7 +434,8 @@ const ExcelExport = {
       ws += `   <Row ss:Height="20">
     <Cell ss:StyleID="CellCenter"><Data ss:Type="Number">${idx + 1}</Data></Cell>
     <Cell ss:StyleID="CellCenter"><Data ss:Type="String">${escapeXML(r.notaNumber)}</Data></Cell>
-    <Cell ss:StyleID="CellCenter"><Data ss:Type="String">${escapeXML(r.dateFormatted)}</Data></Cell>
+    <Cell ss:StyleID="CellCenter"><Data ss:Type="String">${escapeXML(r.voucherReleaseDateFormatted || r.dateFormatted)}</Data></Cell>
+    <Cell ss:StyleID="CellCenter"><Data ss:Type="String">${escapeXML(r.paymentDateFormatted || r.voucherReleaseDateFormatted || r.dateFormatted)}</Data></Cell>
     <Cell ss:StyleID="CellCenter"><Data ss:Type="String">${escapeXML(r.monthName)}</Data></Cell>
     <Cell ss:StyleID="CellCenter"><Data ss:Type="Number">${r.yearStr}</Data></Cell>
     <Cell ss:StyleID="CellText"><Data ss:Type="String">${escapeXML(r.customerName)}</Data></Cell>
@@ -448,7 +458,7 @@ const ExcelExport = {
 
     // Summary Total Row
     ws += `   <Row ss:Height="24">
-    <Cell ss:MergeAcross="8" ss:StyleID="Total"><Data ss:Type="String">TOTAL KESELURUHAN</Data></Cell>
+    <Cell ss:MergeAcross="9" ss:StyleID="Total"><Data ss:Type="String">TOTAL KESELURUHAN</Data></Cell>
     <Cell ss:StyleID="TotalRight"><Data ss:Type="Number">${totalSheets}</Data></Cell>
     <Cell ss:StyleID="TotalCurrency"><Data ss:Type="Number">${totalSubtotalNominal}</Data></Cell>
     <Cell ss:StyleID="Total"></Cell>
@@ -1041,7 +1051,7 @@ const ExcelExport = {
         [`LAPORAN PENJUALAN VOUCHER - ${sheetName.toUpperCase()}${titleSuffix ? ' (' + titleSuffix + ')' : ''}`],
         [`Sistem Otomasi Voucher & Nota Kwitansi | Periode: ${titleSuffix || 'Semua Periode'}`],
         [],
-        ["No.", "No. Nota", "Tanggal", "Bulan", "Tahun", "Nama Instansi", "Pecahan", "Seri Awal", "Seri Akhir", "Lembar", "Subtotal Nominal", "Metode Pembayaran Voucher", "Admin", "Metode Pembayaran Admin", "Biaya Clearing", "Total", "Petugas / TTD", "Tgl Kadaluarsa", "Status Kadaluarsa"]
+        ["No.", "No. Nota", "Tgl Keluar Voucher", "Tgl Uang Masuk", "Bulan", "Tahun", "Nama Instansi", "Pecahan", "Seri Awal", "Seri Akhir", "Lembar", "Subtotal Nominal", "Metode Pembayaran Voucher", "Admin", "Metode Pembayaran Admin", "Biaya Clearing", "Total", "Petugas / TTD", "Tgl Kadaluarsa", "Status Kadaluarsa"]
       ];
 
       let tSheets = 0, tSubtotal = 0, tAdmin = 0, tClearing = 0, gTotal = 0;
@@ -1061,7 +1071,8 @@ const ExcelExport = {
         aoa.push([
           idx + 1,
           r.notaNumber || '',
-          r.dateFormatted || '',
+          r.voucherReleaseDateFormatted || r.dateFormatted || '',
+          r.paymentDateFormatted || r.voucherReleaseDateFormatted || r.dateFormatted || '',
           r.monthName || '',
           r.yearStr || '',
           r.customerName || '',
@@ -1082,19 +1093,19 @@ const ExcelExport = {
       });
 
       aoa.push([
-        "TOTAL KESELURUHAN", "", "", "", "", "", "", "", "",
+        "TOTAL KESELURUHAN", "", "", "", "", "", "", "", "", "",
         tSheets, tSubtotal, "", tAdmin, "", tClearing, gTotal, "", "", ""
       ]);
 
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!merges'] = [
-        { s: { r: 0, c: 0 }, e: { r: 0, c: 18 } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: 18 } },
-        { s: { r: 2, c: 0 }, e: { r: 2, c: 18 } },
-        { s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: 8 } }
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 19 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 19 } },
+        { s: { r: 2, c: 0 }, e: { r: 2, c: 19 } },
+        { s: { r: aoa.length - 1, c: 0 }, e: { r: aoa.length - 1, c: 9 } }
       ];
       ws['!cols'] = [
-        { wch: 6 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 8 },
+        { wch: 6 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 8 },
         { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 },
         { wch: 16 }, { wch: 15 }, { wch: 14 }, { wch: 15 }, { wch: 14 },
         { wch: 16 }, { wch: 20 }, { wch: 16 }, { wch: 18 }

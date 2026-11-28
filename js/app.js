@@ -320,8 +320,35 @@ const App = {
       this.updateLivePreview();
     });
 
-    // Date Picker Change
-    document.getElementById('input-date')?.addEventListener('change', () => {
+    // Date Pickers Change
+    const vDateEl = document.getElementById('input-voucher-date');
+    const pDateEl = document.getElementById('input-payment-date');
+    const chkSameDate = document.getElementById('chk-same-date');
+    const hiddenDate = document.getElementById('input-date');
+
+    vDateEl?.addEventListener('change', () => {
+      if (chkSameDate?.checked && pDateEl) {
+        pDateEl.value = vDateEl.value;
+      }
+      if (hiddenDate) hiddenDate.value = vDateEl.value;
+      this.updateLivePreview();
+    });
+
+    chkSameDate?.addEventListener('change', () => {
+      if (chkSameDate.checked && vDateEl && pDateEl) {
+        pDateEl.value = vDateEl.value;
+      }
+      this.updateLivePreview();
+    });
+
+    pDateEl?.addEventListener('change', () => {
+      if (chkSameDate && vDateEl && pDateEl.value !== vDateEl.value) {
+        chkSameDate.checked = false;
+      }
+      this.updateLivePreview();
+    });
+
+    hiddenDate?.addEventListener('change', () => {
       this.updateLivePreview();
     });
 
@@ -594,6 +621,8 @@ const App = {
         `-- SKRIP MIGRASI / UPDATE SCHEMA & RLS POLICY SUPABASE\n` +
         `-- Jalankan skrip ini di Supabase SQL Editor jika terjadi error PGRST204 / RLS 42501\n` +
         `-- ====================================================================\n` +
+        `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS voucher_release_date DATE;\n` +
+        `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_date DATE;\n` +
         `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_voucher TEXT DEFAULT 'Tunai';\n` +
         `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_admin TEXT DEFAULT 'Tunai';\n` +
         `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS clearing_fee NUMERIC DEFAULT 0;\n` +
@@ -849,13 +878,26 @@ const App = {
       notaInput.title = '🔒 Nomor Nota Kupon Terkunci Otomatis (Auto-Increment)';
     }
 
-    // Set Default Date to Today (Gorontalo format)
+    // Set Default Dates to Today (Gorontalo timezone)
     const today = new Date();
     const yyyy = today.getFullYear();
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const dd = String(today.getDate()).padStart(2, '0');
     const todayStr = `${yyyy}-${mm}-${dd}`;
+    const vDateEl = document.getElementById('input-voucher-date');
+    const pDateEl = document.getElementById('input-payment-date');
+    const chkSameDate = document.getElementById('chk-same-date');
     const dateInput = document.getElementById('input-date');
+
+    if (vDateEl) {
+      vDateEl.value = todayStr;
+      vDateEl.setAttribute('max', todayStr);
+    }
+    if (pDateEl) {
+      pDateEl.value = todayStr;
+      pDateEl.setAttribute('max', todayStr);
+    }
+    if (chkSameDate) chkSameDate.checked = true;
     if (dateInput) {
       dateInput.value = todayStr;
       dateInput.setAttribute('max', todayStr);
@@ -951,7 +993,16 @@ const App = {
       notaInput.style.cursor = 'text';
       notaInput.title = '✏️ Mode Edit: Anda dapat mengubah Nomor Nota ini jika diperlukan';
     }
-    document.getElementById('input-date').value = tx.transactionDate || '';
+    const vDate = tx.voucherReleaseDate || tx.voucher_release_date || tx.transactionDate || '';
+    const pDate = tx.paymentDate || tx.payment_date || tx.transactionDate || vDate || '';
+    const vDateEl = document.getElementById('input-voucher-date');
+    const pDateEl = document.getElementById('input-payment-date');
+    const chkSameDate = document.getElementById('chk-same-date');
+
+    if (vDateEl) vDateEl.value = vDate;
+    if (pDateEl) pDateEl.value = pDate;
+    if (chkSameDate) chkSameDate.checked = (vDate === pDate);
+    if (document.getElementById('input-date')) document.getElementById('input-date').value = vDate;
     document.getElementById('input-customer').value = tx.customerName || '';
     if (document.getElementById('select-customer-dropdown')) {
       document.getElementById('select-customer-dropdown').value = tx.customerName || '';
@@ -1652,8 +1703,10 @@ const App = {
     const notaNo = document.getElementById('input-nota-no').value || '33';
     const customer = window.escapeHTML((document.getElementById('input-customer').value || 'BEA CUKAI').toUpperCase());
     const officer = window.escapeHTML(document.getElementById('select-officer').value || 'Saipul Karim Suleman');
-    const dateStr = document.getElementById('input-date').value;
-    const formattedDate = this.formatGorontaloDate(dateStr);
+    const vDateStr = document.getElementById('input-voucher-date')?.value || document.getElementById('input-date')?.value;
+    const pDateStr = document.getElementById('input-payment-date')?.value || vDateStr;
+    const formattedVoucherDate = this.formatGorontaloDate(vDateStr);
+    const formattedPaymentDate = this.formatGorontaloDate(pDateStr);
 
     let totalSheets = 0;
     let voucherSubtotal = 0;
@@ -1677,7 +1730,7 @@ const App = {
     const voucherTerbilang = formatTerbilangRupiah(voucherSubtotal, true);
     const adminClearingTerbilang = formatTerbilangRupiah(adminClearingSubtotal, true);
     const grandTotalTerbilang = formatTerbilangRupiah(grandTotal, true);
-    const expInfo = this.getExpiryInfo(dateStr, this.rows);
+    const expInfo = this.getExpiryInfo(vDateStr, this.rows);
 
     const payVoucher = document.getElementById('select-payment-voucher')?.value || 'Tunai';
     const payAdmin = document.getElementById('select-payment-admin')?.value || 'Tunai';
@@ -1695,11 +1748,13 @@ const App = {
       adminClearingSubtotal,
       adminClearingTerbilang,
       grandTotal,
-      formattedDate,
+      formattedDate: formattedPaymentDate,
       officer,
       paymentVoucher: payVoucher,
       paymentAdmin: payAdmin,
-      transactionDate: dateStr
+      voucherReleaseDate: vDateStr,
+      paymentDate: pDateStr,
+      transactionDate: vDateStr
     };
 
     if (this.activeDocType === 'voucher') {
@@ -1826,7 +1881,7 @@ const App = {
                 </td>
                 <td width="34%">
                   <div class="sig-block-right">
-                    <div class="sig-date">${formattedDate}</div>
+                    <div class="sig-date">${formattedVoucherDate}</div>
                     <div class="sig-company">PT. ARBA MITRA USAHA</div>
                     <div class="sig-space"></div>
                     <div class="sig-name">( ${officer} )</div>
@@ -1948,7 +2003,7 @@ const App = {
                 </td>
                 <td width="34%">
                   <div class="sig-block-right">
-                    <div class="sig-date">${formattedDate}</div>
+                    <div class="sig-date">${formattedVoucherDate}</div>
                     <div class="sig-company">PT. ARBA MITRA USAHA</div>
                     <div class="sig-space"></div>
                     <div class="sig-name">( ${officer} )</div>
@@ -2190,16 +2245,17 @@ const App = {
     const notaNo = document.getElementById('input-nota-no').value || '33';
     const customer = (document.getElementById('input-customer').value || 'BEA CUKAI').toUpperCase();
     const officer = document.getElementById('select-officer').value || 'Saipul Karim Suleman';
-    const dateStr = document.getElementById('input-date').value;
+    const vDateStr = document.getElementById('input-voucher-date')?.value || document.getElementById('input-date')?.value;
+    const pDateStr = document.getElementById('input-payment-date')?.value || vDateStr;
 
-    // Validate that date is not in the future
-    const inputDateObj = new Date(dateStr);
+    // Validate that voucher release date is not in the future
+    const inputDateObj = new Date(vDateStr);
     const currentDateObj = new Date();
     // Set time to 0 to only compare dates
     inputDateObj.setHours(0,0,0,0);
     currentDateObj.setHours(0,0,0,0);
     if (inputDateObj > currentDateObj) {
-      alert('Gagal Menyimpan: Tanggal transaksi tidak boleh lebih dari hari ini!');
+      alert('Gagal Menyimpan: Tanggal keluar voucher tidak boleh lebih dari hari ini!');
       return null;
     }
 
@@ -2255,7 +2311,12 @@ const App = {
       createdAt: existingTx ? existingTx.createdAt : new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       notaNumber: notaNo,
-      transactionDate: dateStr,
+      voucherReleaseDate: vDateStr,
+      voucher_release_date: vDateStr,
+      paymentDate: pDateStr,
+      payment_date: pDateStr,
+      transactionDate: vDateStr,
+      transaction_date: vDateStr,
       customerName: customer,
       officerName: officer,
       paymentVoucher,
@@ -2377,7 +2438,11 @@ const App = {
     const notaNo = document.getElementById('input-nota-no').value || '33';
     const customer = window.escapeHTML((document.getElementById('input-customer').value || 'BEA CUKAI').toUpperCase());
     const officer = window.escapeHTML(document.getElementById('select-officer').value || 'Saipul Karim Suleman');
-    const dateStr = document.getElementById('input-date').value;
+    const vDateStr = document.getElementById('input-voucher-date')?.value || document.getElementById('input-date')?.value;
+    const pDateStr = document.getElementById('input-payment-date')?.value || vDateStr;
+    const dateLine = (vDateStr === pDateStr)
+      ? `Tanggal: ${vDateStr}\n\n`
+      : `Tgl Keluar Voucher: ${vDateStr}\nTgl Uang Masuk: ${pDateStr}\n\n`;
 
     let totalSheets = 0;
     let voucherSubtotal = 0;
@@ -2410,7 +2475,7 @@ const App = {
     const message = `*PT. ARBA MITRA USAHA GORONTALO (SPBU 74-961-4)*\n` +
       `*RINGKASAN NOTA VOUCHER #${notaNo}*\n\n` +
       `Diserahkan Kepada: *${customer}*\n` +
-      `Tanggal: ${dateStr}\n\n` +
+      `${dateLine}` +
       `🎟️ *[1] PERHITUNGAN VOUCHER BBM*\n${itemsText}` +
       `Total Lembar: ${totalSheets} Lbr\n` +
       `Subtotal Nominal Voucher: *Rp ${voucherSubtotal.toLocaleString('id-ID')}*\n` +
@@ -2422,7 +2487,7 @@ const App = {
       `_Terbilang Admin & Clearing: ${adminClearingTerbilang}_\n\n` +
       `💰 *GRAND TOTAL (GABUNGAN): Rp ${grandTotal.toLocaleString('id-ID')}*\n` +
       `_Terbilang Grand Total: ${grandTotalTerbilang}_\n\n` +
-      `📅 *Masa Berlaku Voucher:* Berlaku s/d ${this.getExpiryInfo(dateStr, this.rows).formattedDate} (${this.getExpiryInfo(dateStr, this.rows).validityMonths} Bulan)\n\n` +
+      `📅 *Masa Berlaku Voucher:* Berlaku s/d ${this.getExpiryInfo(vDateStr, this.rows).formattedDate} (${this.getExpiryInfo(vDateStr, this.rows).validityMonths} Bulan)\n\n` +
       `Petugas: ${officer}`;
 
     const encodedMsg = encodeURIComponent(message);
@@ -2434,7 +2499,11 @@ const App = {
     const tx = transactions.find(t => t.id === txId);
     if (!tx) return;
 
-    const formattedDate = this.formatGorontaloDate(tx.transactionDate);
+    const vDate = tx.voucherReleaseDate || tx.voucher_release_date || tx.transactionDate;
+    const pDate = tx.paymentDate || tx.payment_date || tx.transactionDate || vDate;
+
+    const formattedVoucherDate = this.formatGorontaloDate(vDate);
+    const formattedPaymentDate = this.formatGorontaloDate(pDate);
     const voucherSubtotal = tx.voucherSubtotal || 0;
     const totalAdminFee = tx.adminFee || 0;
     const clearingFee = Number(tx.clearingFee) || 0;
@@ -2444,7 +2513,7 @@ const App = {
     const voucherTerbilang = tx.voucherTerbilang || formatTerbilangRupiah(voucherSubtotal, true);
     const adminClearingTerbilang = tx.adminClearingTerbilang || formatTerbilangRupiah(adminClearingSubtotal, true);
     const grandTotalTerbilang = tx.terbilang || formatTerbilangRupiah(grandTotal, true);
-    const expInfo = this.getExpiryInfo(tx.transactionDate, tx.items);
+    const expInfo = this.getExpiryInfo(vDate, tx.items);
 
     const txPayV = tx.paymentVoucher || tx.payment_voucher || 'Tunai';
     const txPayA = tx.paymentAdmin || tx.payment_admin || 'Tunai';
@@ -2463,11 +2532,13 @@ const App = {
       adminClearingSubtotal,
       adminClearingTerbilang,
       grandTotal,
-      formattedDate,
+      formattedDate: formattedPaymentDate,
       officer: window.escapeHTML(tx.officerName || 'Saipul Karim Suleman'),
       paymentVoucher: txPayV,
       paymentAdmin: txPayA,
-      transactionDate: tx.transactionDate
+      voucherReleaseDate: vDate,
+      paymentDate: pDate,
+      transactionDate: vDate
     };
 
     let html = '';
@@ -2596,7 +2667,7 @@ const App = {
                 </td>
                 <td width="34%">
                   <div class="sig-block-right">
-                    <div class="sig-date">${formattedDate}</div>
+                    <div class="sig-date">${formattedVoucherDate}</div>
                     <div class="sig-company">PT. ARBA MITRA USAHA</div>
                     <div class="sig-space"></div>
                     <div class="sig-name">( ${window.escapeHTML(tx.officerName || 'Saipul Karim Suleman')} )</div>
@@ -2717,7 +2788,7 @@ const App = {
                 </td>
                 <td width="34%">
                   <div class="sig-block-right">
-                    <div class="sig-date">${formattedDate}</div>
+                    <div class="sig-date">${formattedVoucherDate}</div>
                     <div class="sig-company">PT. ARBA MITRA USAHA</div>
                     <div class="sig-space"></div>
                     <div class="sig-name">( ${window.escapeHTML(tx.officerName || 'Saipul Karim Suleman')} )</div>
@@ -2795,15 +2866,16 @@ const App = {
         if (!matchSearch) return false;
       }
 
-      // 2. Date Range Filter
-      const txYMD = this.toISODateString(tx.transactionDate || tx.createdAt);
+      // 2. Date Range Filter (Cocokkan tanggal keluar voucher atau tanggal uang masuk)
+      const txV_YMD = this.toISODateString(tx.voucherReleaseDate || tx.transactionDate || tx.createdAt);
+      const txP_YMD = this.toISODateString(tx.paymentDate || tx.transactionDate || tx.createdAt);
       if (state.startDate) {
         const startYMD = this.toISODateString(state.startDate);
-        if (txYMD && txYMD < startYMD) return false;
+        if ((!txV_YMD || txV_YMD < startYMD) && (!txP_YMD || txP_YMD < startYMD)) return false;
       }
       if (state.endDate) {
         const endYMD = this.toISODateString(state.endDate);
-        if (txYMD && txYMD > endYMD) return false;
+        if ((!txV_YMD || txV_YMD > endYMD) && (!txP_YMD || txP_YMD > endYMD)) return false;
       }
 
       // 3. Payment Method Filter
@@ -2828,10 +2900,10 @@ const App = {
       return true;
     });
 
-    // Urutkan berdasarkan tanggal (terbaru ke terlama), lalu nota (terbesar ke terkecil)
+    // Urutkan berdasarkan tanggal keluar voucher (terbaru ke terlama), lalu nota (terbesar ke terkecil)
     return filtered.sort((a, b) => {
-      const ymdA = this.toISODateString(a.transactionDate || a.createdAt);
-      const ymdB = this.toISODateString(b.transactionDate || b.createdAt);
+      const ymdA = this.toISODateString(a.voucherReleaseDate || a.transactionDate || a.createdAt);
+      const ymdB = this.toISODateString(b.voucherReleaseDate || b.transactionDate || b.createdAt);
       if (ymdB !== ymdA) {
         return ymdB.localeCompare(ymdA);
       }
@@ -3036,7 +3108,10 @@ const App = {
             <b>#${tx.notaNumber}</b>
             ${!isVoid ? `<div style="margin-top:4px;">${expInfo.badgeHtml}</div>` : ''}
           </td>
-          <td>${tx.transactionDate}</td>
+          <td>
+            <div style="font-weight: 600; color: #0369a1;" title="Tanggal Keluar Voucher">📅 ${tx.voucherReleaseDate || tx.transactionDate || '-'}</div>
+            ${(tx.paymentDate && tx.paymentDate !== (tx.voucherReleaseDate || tx.transactionDate)) ? `<div style="font-size: 0.73rem; color: #166534; margin-top: 2px;" title="Tanggal Uang Masuk">💰 ${tx.paymentDate}</div>` : ''}
+          </td>
           <td><b>${window.escapeHTML(tx.customerName)}</b>${payBadge}</td>
           <td>
             <div style="font-size:0.85rem; font-weight:600; color:#334155;">
